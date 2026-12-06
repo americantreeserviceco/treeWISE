@@ -37,3 +37,20 @@ test("chat context returns reference metadata without asserting live verificatio
   assert.ok(result.sources.length > 0);
   assert.ok(result.sources.every(source => source.url.startsWith("https://")));
 });
+
+test("Denver watering prompts receive site-specific guidance", () => {
+  const prompts = [
+    "How should I water a newly planted tree in Denver?",
+    "My two-inch tree was planted last week in Denver. The root zone is still moist, the soil drains slowly, and it rained yesterday. Should I water today?"
+  ];
+
+  for (const prompt of prompts) {
+    const { context, sources } = buildKnowledgeContext(prompt);
+    assert.ok(sources.some(source => source.id === "watering"));
+    assert.match(context, /before suggesting gallons or a fixed schedule/i);
+    assert.match(context, /check it before watering/i);
+    assert.match(context, /waiting and rechecking root-zone moisture before watering/i);
+    assert.match(context, /moist soil alone does not establish saturation/i);
+    assert.match(context, /at most two focused questions, one detail per question/i);
+  }
+});

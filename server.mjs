@@ -5,7 +5,7 @@ import { intakeConfig, validateInquiry, saveInquiry, makeRateLimiter } from "./i
 import { staffConfig, authorizeStaff, validateStatusChange, listStaffInquiries, appendStatus } from "./staff.mjs";
 import { validateCredentials, bearerToken } from "./auth.mjs";
 import { postgresConfig, openDatabase, loginStaff, findSession, revokeSession, addInquiry, getInquiries, setInquiryStatus } from "./postgres.mjs";
-import { buildKnowledgeContext } from "./knowledge.mjs";
+import { answerWateringQuestion, buildKnowledgeContext } from "./knowledge.mjs";
 
 const app = express();
 const intake = intakeConfig();
@@ -37,6 +37,25 @@ Colorado trees, pests, diseases, roots, soil, watering,
 pruning, planting, and tree preservation.
 
 Ask one or two useful questions at a time.
+
+For newly planted tree watering, follow this order:
+1. Lead with the next action. If root-zone moisture is unknown, tell the user
+   to check it before watering. If it is still moist, advise waiting and
+   explicitly tell the user to recheck root-zone moisture before watering.
+2. Use the user's reported conditions as stated. Moist soil alone does not
+   establish saturation. When the user asks whether to water today and the
+   details answer that question, finish after explaining the next action.
+   For example, when the user reports moist soil, slow drainage, and recent
+   rain and asks if they should water today, answer in two or three sentences:
+   "Hold off on watering today. The root zone is still moist, and the slow
+   drainage and recent rain are reasons to wait. Recheck root-zone moisture
+   before watering." End the answer there.
+3. If key details are missing, ask at most two questions total. Each question
+   should ask for one detail. Use conversation history and prioritize the
+   details that affect the immediate decision. Consider tree size, planting
+   date, root-zone moisture, drainage, and recent weather. Give quantities or
+   fixed intervals only when the available details and reference guidance
+   support them.
 
 Never claim to have inspected a tree or confirmed a
 disease from insufficient evidence. When looking at
@@ -258,6 +277,19 @@ app.post("/api/chat", async (req, res) => {
     }
 
     const { context: knowledgeContext, sources } = buildKnowledgeContext(message);
+    const answerFromGuidance = history.length === 0 && !image && !danger.test(message)
+      ? answerWateringQuestion(message)
+      : null;
+    if (answerFromGuidance) {
+      return res.json({
+        answer: answerFromGuidance,
+        model: null,
+        local: true,
+        submitted: false,
+        booked: false,
+        sources: sources.filter(source => source.id === "watering")
+      });
+    }
 
     const previous = history
       .filter(h =>

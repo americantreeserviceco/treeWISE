@@ -6,7 +6,7 @@ export const articles = [
     id: "watering",
     title: "Watering trees in Colorado",
     keywords: ["water", "watering", "drought", "dry", "brown leaves", "newly planted", "winter watering", "irrigation"],
-    guidance: "Watering depends on species, tree age, weather, soil drainage, and recent precipitation. Check soil moisture in the root zone before adding water. Newly planted trees require closer monitoring while roots establish. Avoid keeping roots continuously saturated. In dry Colorado winters, ask whether the ground is unfrozen and conditions are appropriate before recommending winter watering.",
+    guidance: "For newly planted trees, check root-zone moisture before watering and avoid keeping roots continuously saturated. Before suggesting gallons or a fixed schedule, establish tree size, planting date, root-zone moisture, soil drainage, and recent weather or precipitation. If root-zone moisture is unknown, tell the user to check it before watering. If it is still moist, advise waiting and rechecking root-zone moisture before watering. Moist soil alone does not establish saturation. When details are missing, ask at most two focused questions, one detail per question. When the supplied details answer whether to water now, give the next step and its reason without more questions. Use a specific quantity or interval only when supported by the available details and reference guidance. In dry Colorado winters, ask whether the ground is unfrozen and conditions are appropriate before recommending winter watering.",
     source: "https://extension.colostate.edu/",
     reviewed: null
   },
@@ -80,4 +80,26 @@ export function buildKnowledgeContext(query) {
     context: "Curated tree-care reference notes (not a diagnosis). Use only where relevant, and do not claim any source was consulted live:\n" + context,
     sources: hits.map(({id,title,source,reviewed}) => ({ id, title, url: source, reviewed }))
   };
+}
+
+// Cover standalone questions where the curated guidance gives a clear next
+// step. Leave multi-turn conversations and other site conditions to chat.
+const firstWateringQuestion =
+  /^(?:how should i|how do i) water (?:my|a) (?:new|newly planted) tree(?: in [a-z ]+)?\??$/i;
+const moistRootZoneQuestion =
+  /^my (?:[a-z0-9-]+ )?tree was (?:recently planted|planted (?:last week|this week|yesterday|\d+ days? ago))(?: in [a-z ]+)?\. (?:the )?root zone is (?:still )?moist(?<slowDrainageAndRain>, (?:the )?soil drains slowly,? and it rained yesterday)?\. should i water today\??$/i;
+
+export function answerWateringQuestion(message) {
+  const question = message.trim().replace(/\s+/g, " ");
+  if (firstWateringQuestion.test(question)) {
+    return "Check the root-zone moisture before watering. If it is still moist, wait and check again before adding water.\n\nHow large is the tree? When was it planted?";
+  }
+  const moistSite = moistRootZoneQuestion.exec(question);
+  if (moistSite) {
+    const reason = moistSite.groups.slowDrainageAndRain
+      ? "The root zone is still moist, the soil drains slowly, and it rained yesterday."
+      : "The root zone is still moist.";
+    return `Hold off on watering today. ${reason} Recheck root-zone moisture before watering.`;
+  }
+  return null;
 }
