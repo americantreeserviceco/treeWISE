@@ -26,7 +26,7 @@ The server connects to Ollama at `http://127.0.0.1:11434`. That address is curre
 1. Install the Node dependencies:
 
    ```sh
-   npm install
+   npm ci
    ```
 
 2. Make sure Ollama is running, then download the default model:
@@ -185,13 +185,13 @@ Run `npm test`; the GitHub Actions workflow also runs syntax checks and Node tes
 
 The optional `TREEWISE_STORAGE=postgres` mode stores incoming inquiries in PostgreSQL, authenticates individual staff users with salted scrypt password hashes, and stores only SHA-256 digests of random bearer session tokens. Staff sessions last eight hours by default. Status changes are written to an inquiry audit table with a staff ID within the same database transaction as the status update.
 
-**This branch is not ready to merge or deploy** until the PostgreSQL driver installation, committed lockfile, database migration and live integration tests are complete. The existing JSONL/shared-token development workflow remains the default. PostgreSQL mode is enabled only when explicitly configured.
+The JSONL/shared-token development workflow is the default. PostgreSQL mode is enabled only when explicitly configured.
 
 ### Provisioning (isolated development database only)
 
 1. Create a separate PostgreSQL role and database with limited privileges. Never use the PostgreSQL superuser as the app identity.
 2. Apply `db/001_init.sql` using an authorized migration role, e.g. `psql "$MIGRATION_DATABASE_URL" -v ON_ERROR_STOP=1 -f db/001_init.sql`.
-3. On an environment with npm registry access, run `npm install pg@8.23.1 --save` and **commit the regenerated `package.json` and `package-lock.json` before merging**. The library is not vendored in this branch; the runtime imports it dynamically only when PostgreSQL mode is enabled.
+3. Run `npm ci` to install the locked dependencies, including `pg`. The runtime imports the driver when PostgreSQL mode is enabled.
 4. Set `TREEWISE_STORAGE=postgres`, `DATABASE_URL`, and `ENABLE_INQUIRY_INTAKE=true` in a private environment. Use a separate credential to create staff users.
 5. Create a staff user through `node scripts/create-staff.mjs` with `TREEWISE_STAFF_USERNAME`, `TREEWISE_STAFF_DISPLAY_NAME`, and `TREEWISE_STAFF_PASSWORD` supplied privately. Prefer an interactive secrets manager over shell history, CLI arguments, or storing credentials in a committed file.
 6. Open `/staff.html`, sign in, and test listing, state updates, log out and session expiry with synthetic inquiries. Do not use actual customer details during development.
@@ -202,9 +202,23 @@ API additions:
 - Existing `GET /api/staff/inquiries` and `PATCH /api/staff/inquiries/:id` use authenticated database sessions when PostgreSQL mode is enabled.
 - Existing `POST /api/inquiries` writes to PostgreSQL instead of the JSONL queue in that mode.
 
+### PostgreSQL integration verification
+
+The [GitHub Actions run](https://github.com/americantreeserviceco/treeWISE/actions/runs/47704503047) passed against a disposable PostgreSQL 18 service. The manual Beelink2 baseline passed at `2d87fa0`. The check uses the real HTTP listener and Node PostgreSQL driver to verify restricted runtime permissions, synthetic inquiry submission, staff authentication, the status change and its audit record, logout, and session expiry.
+
+To repeat the CI check locally, start a disposable PostgreSQL 18 server on loopback with a fresh database named `treewise_verify`. Supply the migration role's connection URL through `TREEWISE_HTTP_TEST_DATABASE_URL`. This role must own the test database and be able to create a login role. Use synthetic data throughout.
+
+```sh
+npm ci
+test -n "${TREEWISE_HTTP_TEST_DATABASE_URL:-}" &&
+  node --test test/postgres-http-live.test.mjs
+```
+
+The test applies the migration, creates the `treewise_runtime` role, and stops the app it starts. Remove the entire disposable PostgreSQL instance afterward.
+
 ### Production blockers
 
-Before using real customer data: complete live PostgreSQL integration tests, migrations and rollback strategy, role-specific least privilege, network/TLS policy, credential rotation, user provisioning and reset/revocation, session management, abuse controls, authorization by role, retention/deletion and backups, CSRF/origin defense for any future cookie-based auth, and encrypted transport. Neither the existing localhost server nor the current dashboard should be exposed directly to the internet.
+Before using real customer data, establish a production migration and rollback strategy, role-specific least privilege, network/TLS policy, credential rotation, user provisioning and reset/revocation, session management, abuse controls, authorization by role, retention/deletion and backups, CSRF/origin defense for any future cookie-based auth, and encrypted transport. Neither the existing localhost server nor the current dashboard should be exposed directly to the internet.
 
 ## Privacy and safety
 
